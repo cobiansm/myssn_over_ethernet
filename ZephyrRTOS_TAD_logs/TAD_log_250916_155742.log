@@ -1,0 +1,11 @@
+"Task Aware Debugger for GDB" version 25.6.0 (202506250844)
+Copyright 2016-2025 NXP
+==================================
+15:57:16.180 INFO: [ZephyrRTOS] .config file could not be read [D:\myssn_over_ethernet\frdmk64f_enet_txrx_transfer\Debug\.config (The system cannot find the file specified)]
+15:57:16.180 INFO: [TadModel] DSF session ID 14 has started.
+15:57:18.244 INFO: [TadState] TAD state changed: DEBUG_STARTED -> DEBUG_INIT_0 (SUSPENDED, USER_REQUEST)
+15:57:19.353 INFO: [TadState] TAD state changed: DEBUG_INIT_0 -> DEBUG_INIT_1 (RESUMED, USER_REQUEST)
+15:57:19.392 INFO: [TadState] TAD state changed: DEBUG_INIT_1 -> DEBUG_SUSPENDED (SUSPENDED, BREAKPOINT)
+15:57:24.167 INFO: [TadState] TAD state changed: DEBUG_SUSPENDED -> DEBUG_RESUMED (RESUMED, USER_REQUEST)
+15:57:41.341 INFO: [TadState] TAD state changed: DEBUG_RESUMED -> READY (SUSPENDED, SIGNAL)
+15:57:42.346 INFO: [TadModel] DSF session ID 14 has ended.
