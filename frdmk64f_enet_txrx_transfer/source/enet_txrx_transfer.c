@@ -209,7 +209,7 @@ status_t ENET_ProtocolInit(void)
 /*! @brief Receive frame function, only from PC MAC Address */
 uint8_t *ENET_Receive(uint32_t *frame_len)
 {
-    status = ENET_GetRxFrameSize(&g_handle, &length, 0);
+    status_t status = ENET_GetRxFrameSize(&g_handle, &length, 0);
 
     if (length != 0)
     {
@@ -217,26 +217,37 @@ uint8_t *ENET_Receive(uint32_t *frame_len)
         status        = ENET_ReadFrame(EXAMPLE_ENET, &g_handle, data, length, 0, NULL);
         if (status == kStatus_Success)
         {
-            PRINTF(" A frame received. the length %d ", length);
-            PRINTF(" Dest Address %02x:%02x:%02x:%02x:%02x:%02x Src Address %02x:%02x:%02x:%02x:%02x:%02x \r\n",
-                   data[0], data[1], data[2], data[3], data[4], data[5],
-                   data[6], data[7], data[8], data[9], data[10], data[11]);
-            *frame_len = length;
-			return data;
+        	bool approvedMac = true;
+			for (int i = 0; i < 6; i++)
+			{
+				if (data [i] != g_macFrdm[i])
+				{
+					approvedMac = false;
+					break;
+				}
+			}
+			if (approvedMac)
+			{
+				PRINTF(" A frame received. the length %d ", length);
+				PRINTF(" Dest Address %02x:%02x:%02x:%02x:%02x:%02x Src Address %02x:%02x:%02x:%02x:%02x:%02x \r\n",
+						data[0], data[1], data[2], data[3], data[4], data[5], data[6], data[7], data[8], data[9], data[10], data[11]);
+				*frame_len = length;
+				return data;
+			}
         }
         free(data);
         *frame_len = 0;
-		return NULL;
+        return NULL;
     }
     else if (status == kStatus_ENET_RxFrameError)
     {
-    	ENET_GetRxErrBeforeReadFrame(&g_handle, &eErrStatic, 0);
-		ENET_ReadFrame(EXAMPLE_ENET, &g_handle, NULL, 0, 0, NULL);
-		*frame_len = 0;
-		return NULL;
+        ENET_GetRxErrBeforeReadFrame(&g_handle, &eErrStatic, 0);
+        ENET_ReadFrame(EXAMPLE_ENET, &g_handle, NULL, 0, 0, NULL);
+        *frame_len = 0;
+        return NULL;
     }
     *frame_len = 0;
-	return NULL;
+    return NULL;
 }
 
 /*! @brief Receive frame function, only to PC MAC Address */
@@ -308,15 +319,29 @@ int main(void)
 
     PRINTF("FRDM ready.\r\n");
 
+    const char testMessage[] = "Hello from FRDM K64!";
+
     while (1)
     {
+        /* send a test message */
+        ENIX_send((const uint8_t *)testMessage, sizeof(testMessage) - 1);
+        PRINTF("Sent: %s\r\n", testMessage);
+
+        /* receive a message if available */
         uint32_t rxLen;
         uint8_t *rxPayload = ENIX_receive(&rxLen);
 
         if (rxPayload != NULL)
         {
             PRINTF("Got payload (%d bytes): ", rxLen);
+            for (uint32_t i = 0; i < rxLen; i++)
+                PRINTF("%c", rxPayload[i]);
+            PRINTF("\r\n");
             free(rxPayload);
         }
+
+        /* wait between sends */
+        SDK_DelayAtLeastUs(1000000U, SDK_DEVICE_MAXIMUM_CPU_CLOCK_FREQUENCY); // 1 second
     }
 }
+
