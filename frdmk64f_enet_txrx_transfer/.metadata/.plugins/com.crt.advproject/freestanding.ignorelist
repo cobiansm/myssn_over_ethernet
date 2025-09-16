@@ -1,0 +1,3 @@
+#List of "project<build_config><tool>=state" or "project=state" entries associated to "-ffreestanding"-related markers that are ignored in current workspace.
+#Tue Sep 16 14:56:30 CST 2025
+frdmk64f_enet_txrx_transfer=ignoreUIWarning

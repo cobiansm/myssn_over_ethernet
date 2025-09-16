@@ -4,6 +4,7 @@
  * All rights reserved.
  *
  * SPDX-License-Identifier: BSD-3-Clause
+ * Practica1: Sandra Marlene Cobian Aquino
  */
 
 #include <stdlib.h>
@@ -50,16 +51,21 @@
 
 /* @TEST_ANCHOR */
 
-#ifndef MAC_ADDRESS
-#define MAC_ADDRESS {0xd4, 0xbe, 0xd9, 0x45, 0x22, 0x60}
+#ifndef MAC_K64
+#define MAC_K64 {0xd4, 0xbe, 0xd9, 0x45, 0x22, 0x60}
 #endif
 
 /*******************************************************************************
  * Prototypes
  ******************************************************************************/
-
-/*! @brief Build ENET broadcast frame. */
+/*! @brief Build an Ethernet frame */
 static void ENET_BuildBroadCastFrame(void);
+/*! @brief Initialize protocol */
+status_t ENET_ProtocolInit(void);
+/*! @brief Receive an Ethernet frame */
+void ENET_Receive(void);
+/*! @brief Send an Ethernet message */
+void ENET_Send(void);
 
 /*******************************************************************************
  * Variables
@@ -80,7 +86,17 @@ enet_handle_t g_handle;
 uint8_t g_frame[ENET_DATA_LENGTH + 14];
 
 /*! @brief The MAC address for ENET device. */
-uint8_t g_macAddr[6] = MAC_ADDRESS;
+uint8_t g_macFrdm[6] = MAC_K64;
+
+/*! @brief Changed to global for API. */
+status_t status;
+uint32_t length = 0;
+bool link = false;
+bool autonego = false;
+phy_speed_t speed;
+phy_duplex_t duplex;
+uint32_t testTxNum = 0;
+enet_data_error_stats_t eErrStatic;
 
 /*! @brief Enet PHY and MDIO interface handler. */
 static mdio_handle_t mdioHandle = {.ops = &EXAMPLE_MDIO_OPS};
@@ -99,7 +115,7 @@ static void ENET_BuildBroadCastFrame(void)
     {
         g_frame[count] = 0xFFU;
     }
-    memcpy(&g_frame[6], &g_macAddr[0], 6U);
+    memcpy(&g_frame[6], &g_macFrdm[0], 6U);
     g_frame[12] = (length >> 8) & 0xFFU;
     g_frame[13] = length & 0xFFU;
 
@@ -109,34 +125,21 @@ static void ENET_BuildBroadCastFrame(void)
     }
 }
 
-/*!
- * @brief Main function
- */
-int main(void)
+/*! @brief Initialization function */
+status_t ENET_ProtocolInit(void)
 {
     enet_config_t config;
     phy_config_t phyConfig = {0};
-    uint32_t length        = 0;
-    bool link              = false;
-    bool autonego          = false;
-    phy_speed_t speed;
-    phy_duplex_t duplex;
-    uint32_t testTxNum = 0;
-    status_t status;
-    enet_data_error_stats_t eErrStatic;
     volatile uint32_t count = 0;
 
-    /* Hardware Initialization. */
     BOARD_InitBootPins();
     BOARD_InitBootClocks();
     BOARD_InitDebugConsole();
-    /* Disable SYSMPU. */
     SYSMPU_Enable(SYSMPU, false);
 
     PRINTF("\r\nENET example start.\r\n");
 
-    /* Prepare the buffer configuration. */
-    enet_buffer_config_t buffConfig[] = {{
+    enet_buffer_config_t buffConfig[] = { {
         ENET_RXBD_NUM,
         ENET_TXBD_NUM,
         SDK_SIZEALIGN(ENET_RXBUFF_SIZE, APP_ENET_BUFF_ALIGNMENT),
@@ -148,29 +151,21 @@ int main(void)
         true,
         true,
         NULL,
-    }};
+    } };
 
-    /* Get default configuration. */
-    /*
-     * config.miiMode = kENET_RmiiMode;
-     * config.miiSpeed = kENET_MiiSpeed100M;
-     * config.miiDuplex = kENET_MiiFullDuplex;
-     * config.rxMaxFrameLen = ENET_FRAME_MAX_FRAMELEN;
-     */
     ENET_GetDefaultConfig(&config);
 
-    /* The miiMode should be set according to the different PHY interfaces. */
 #ifdef EXAMPLE_PHY_INTERFACE_RGMII
     config.miiMode = kENET_RgmiiMode;
 #else
     config.miiMode = kENET_RmiiMode;
 #endif
+
     phyConfig.phyAddr               = EXAMPLE_PHY_ADDRESS;
     phyConfig.autoNeg               = true;
     mdioHandle.resource.base        = EXAMPLE_ENET;
     mdioHandle.resource.csrClock_Hz = EXAMPLE_CLOCK_FREQ;
 
-    /* Initialize PHY and wait auto-negotiation over. */
     PRINTF("Wait for PHY init...\r\n");
     do
     {
@@ -178,7 +173,6 @@ int main(void)
         if (status == kStatus_Success)
         {
             PRINTF("Wait for PHY link up...\r\n");
-            /* Wait for auto-negotiation success and link up */
             count = PHY_AUTONEGO_TIMEOUT_COUNT;
             do
             {
@@ -197,69 +191,79 @@ int main(void)
     } while (!(link && autonego));
 
 #if PHY_STABILITY_DELAY_US
-    /* Wait a moment for PHY status to be stable. */
     SDK_DelayAtLeastUs(PHY_STABILITY_DELAY_US, SDK_DEVICE_MAXIMUM_CPU_CLOCK_FREQUENCY);
 #endif
 
-    /* Get the actual PHY link speed. */
     PHY_GetLinkSpeedDuplex(&phyHandle, &speed, &duplex);
-    /* Change the MII speed and duplex for actual link status. */
     config.miiSpeed  = (enet_mii_speed_t)speed;
     config.miiDuplex = (enet_mii_duplex_t)duplex;
 
-    ENET_Init(EXAMPLE_ENET, &g_handle, &config, &buffConfig[0], &g_macAddr[0], EXAMPLE_CLOCK_FREQ);
+    ENET_Init(EXAMPLE_ENET, &g_handle, &config, &buffConfig[0], &g_macFrdm[0], EXAMPLE_CLOCK_FREQ);
     ENET_ActiveRead(EXAMPLE_ENET);
 
-    /* Build broadcast for sending. */
     ENET_BuildBroadCastFrame();
 
-    while (1)
-    {
-        /* Get the Frame size */
-        status = ENET_GetRxFrameSize(&g_handle, &length, 0);
-        /* Call ENET_ReadFrame when there is a received frame. */
-        if (length != 0)
-        {
-            /* Received valid frame. Deliver the rx buffer with the size equal to length. */
-            uint8_t *data = (uint8_t *)malloc(length);
-            status        = ENET_ReadFrame(EXAMPLE_ENET, &g_handle, data, length, 0, NULL);
-            if (status == kStatus_Success)
-            {
-                PRINTF(" A frame received. the length %d ", length);
-                PRINTF(" Dest Address %02x:%02x:%02x:%02x:%02x:%02x Src Address %02x:%02x:%02x:%02x:%02x:%02x \r\n",
-                       data[0], data[1], data[2], data[3], data[4], data[5], data[6], data[7], data[8], data[9],
-                       data[10], data[11]);
-            }
-            free(data);
-        }
-        else if (status == kStatus_ENET_RxFrameError)
-        {
-            /* Update the received buffer when error happened. */
-            /* Get the error information of the received g_frame. */
-            ENET_GetRxErrBeforeReadFrame(&g_handle, &eErrStatic, 0);
-            /* update the receive buffer. */
-            ENET_ReadFrame(EXAMPLE_ENET, &g_handle, NULL, 0, 0, NULL);
-        }
+    return status;
+}
 
-        if (testTxNum < ENET_TRANSMIT_DATA_NUM)
+
+/*! @brief Receive frame function, only from PC MAC Address */
+void ENET_Receive(void)
+{
+    status = ENET_GetRxFrameSize(&g_handle, &length, 0);
+
+    if (length != 0)
+    {
+        uint8_t *data = (uint8_t *)malloc(length);
+        status        = ENET_ReadFrame(EXAMPLE_ENET, &g_handle, data, length, 0, NULL);
+        if (status == kStatus_Success)
         {
-            /* Send a multicast frame when the PHY is link up. */
-            if (kStatus_Success == PHY_GetLinkStatus(&phyHandle, &link))
+            PRINTF(" A frame received. the length %d ", length);
+            PRINTF(" Dest Address %02x:%02x:%02x:%02x:%02x:%02x Src Address %02x:%02x:%02x:%02x:%02x:%02x \r\n",
+                   data[0], data[1], data[2], data[3], data[4], data[5],
+                   data[6], data[7], data[8], data[9], data[10], data[11]);
+        }
+        free(data);
+    }
+    else if (status == kStatus_ENET_RxFrameError)
+    {
+        ENET_GetRxErrBeforeReadFrame(&g_handle, &eErrStatic, 0);
+        ENET_ReadFrame(EXAMPLE_ENET, &g_handle, NULL, 0, 0, NULL);
+    }
+}
+
+/*! @brief Receive frame function, only to PC MAC Address */
+void ENET_Send(void)
+{
+    if (testTxNum < ENET_TRANSMIT_DATA_NUM)
+    {
+        if (kStatus_Success == PHY_GetLinkStatus(&phyHandle, &link))
+        {
+            if (link)
             {
-                if (link)
+                testTxNum++;
+                if (kStatus_Success == ENET_SendFrame(EXAMPLE_ENET, &g_handle, &g_frame[0],
+                                                      ENET_DATA_LENGTH, 0, false, NULL))
                 {
-                    testTxNum++;
-                    if (kStatus_Success ==
-                        ENET_SendFrame(EXAMPLE_ENET, &g_handle, &g_frame[0], ENET_DATA_LENGTH, 0, false, NULL))
-                    {
-                        PRINTF("The %d frame transmitted success!\r\n", testTxNum);
-                    }
-                    else
-                    {
-                        PRINTF(" \r\nTransmit frame failed!\r\n");
-                    }
+                    PRINTF("The %d frame transmitted success!\r\n", testTxNum);
+                }
+                else
+                {
+                    PRINTF(" \r\nTransmit frame failed!\r\n");
                 }
             }
         }
+    }
+}
+
+/*! @brief Testing main to send and receive */
+int main(void)
+{
+	ENET_ProtocolInit();
+
+    while (1)
+    {
+        ENET_Receive();
+        ENET_Send();
     }
 }
