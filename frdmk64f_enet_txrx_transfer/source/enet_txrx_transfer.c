@@ -54,18 +54,25 @@
 #ifndef MAC_K64
 #define MAC_K64 {0xd4, 0xbe, 0xd9, 0x45, 0x22, 0x60}
 #endif
+#ifndef MAC_PC
+#define MAC_PC {0x3c, 0x7c, 0x3f, 0x1c, 0x18, 0x94}
+#endif
 
 /*******************************************************************************
  * Prototypes
  ******************************************************************************/
 /*! @brief Build an Ethernet frame */
-static void ENET_BuildBroadCastFrame(void);
+void ENET_BuildFrame(const uint8_t *payload, uint32_t payload_len);
 /*! @brief Initialize protocol */
 status_t ENET_ProtocolInit(void);
 /*! @brief Receive an Ethernet frame */
-void ENET_Receive(void);
+uint8_t *ENET_Receive(uint32_t *frame_len);
 /*! @brief Send an Ethernet message */
-void ENET_Send(void);
+status_t ENET_Send(uint32_t frame_len);
+/*! @brief Send an EnIx message */
+void ENIX_send(const uint8_t *message, uint32_t len);
+/*! @brief Receive an EnIx message */
+uint8_t *ENIX_receive(uint32_t *payload_len);
 
 /*******************************************************************************
  * Variables
@@ -87,6 +94,7 @@ uint8_t g_frame[ENET_DATA_LENGTH + 14];
 
 /*! @brief The MAC address for ENET device. */
 uint8_t g_macFrdm[6] = MAC_K64;
+uint8_t g_macPC[6] = MAC_PC;
 
 /*! @brief Changed to global for API. */
 status_t status;
@@ -106,23 +114,16 @@ static phy_handle_t phyHandle   = {.phyAddr = EXAMPLE_PHY_ADDRESS, .mdioHandle =
  * Code
  ******************************************************************************/
 /*! @brief Build Frame for transmit. */
-static void ENET_BuildBroadCastFrame(void)
+void ENET_BuildFrame(const uint8_t *payload, uint32_t payload_len)
 {
-    uint32_t count  = 0;
-    uint32_t length = ENET_DATA_LENGTH - 14;
+    memcpy(&g_frame[0], g_macPC, 6U);
 
-    for (count = 0; count < 6U; count++)
-    {
-        g_frame[count] = 0xFFU;
-    }
-    memcpy(&g_frame[6], &g_macFrdm[0], 6U);
-    g_frame[12] = (length >> 8) & 0xFFU;
-    g_frame[13] = length & 0xFFU;
+    memcpy(&g_frame[6], g_macFrdm, 6U);
 
-    for (count = 0; count < length; count++)
-    {
-        g_frame[count + 14] = count % 0xFFU;
-    }
+    g_frame[12] = (payload_len >> 8) & 0xFFU;
+    g_frame[13] = payload_len & 0xFFU;
+
+    memcpy(&g_frame[14], payload, payload_len);
 }
 
 /*! @brief Initialization function */
@@ -201,14 +202,12 @@ status_t ENET_ProtocolInit(void)
     ENET_Init(EXAMPLE_ENET, &g_handle, &config, &buffConfig[0], &g_macFrdm[0], EXAMPLE_CLOCK_FREQ);
     ENET_ActiveRead(EXAMPLE_ENET);
 
-    ENET_BuildBroadCastFrame();
-
     return status;
 }
 
 
 /*! @brief Receive frame function, only from PC MAC Address */
-void ENET_Receive(void)
+uint8_t *ENET_Receive(uint32_t *frame_len)
 {
     status = ENET_GetRxFrameSize(&g_handle, &length, 0);
 
@@ -222,48 +221,102 @@ void ENET_Receive(void)
             PRINTF(" Dest Address %02x:%02x:%02x:%02x:%02x:%02x Src Address %02x:%02x:%02x:%02x:%02x:%02x \r\n",
                    data[0], data[1], data[2], data[3], data[4], data[5],
                    data[6], data[7], data[8], data[9], data[10], data[11]);
+            *frame_len = length;
+			return data;
         }
         free(data);
+        *frame_len = 0;
+		return NULL;
     }
     else if (status == kStatus_ENET_RxFrameError)
     {
-        ENET_GetRxErrBeforeReadFrame(&g_handle, &eErrStatic, 0);
-        ENET_ReadFrame(EXAMPLE_ENET, &g_handle, NULL, 0, 0, NULL);
+    	ENET_GetRxErrBeforeReadFrame(&g_handle, &eErrStatic, 0);
+		ENET_ReadFrame(EXAMPLE_ENET, &g_handle, NULL, 0, 0, NULL);
+		*frame_len = 0;
+		return NULL;
     }
+    *frame_len = 0;
+	return NULL;
 }
 
 /*! @brief Receive frame function, only to PC MAC Address */
-void ENET_Send(void)
+status_t ENET_Send(uint32_t frame_len)
 {
-    if (testTxNum < ENET_TRANSMIT_DATA_NUM)
-    {
-        if (kStatus_Success == PHY_GetLinkStatus(&phyHandle, &link))
-        {
-            if (link)
-            {
-                testTxNum++;
-                if (kStatus_Success == ENET_SendFrame(EXAMPLE_ENET, &g_handle, &g_frame[0],
-                                                      ENET_DATA_LENGTH, 0, false, NULL))
-                {
-                    PRINTF("The %d frame transmitted success!\r\n", testTxNum);
-                }
-                else
-                {
-                    PRINTF(" \r\nTransmit frame failed!\r\n");
-                }
-            }
-        }
+	if (kStatus_Success == PHY_GetLinkStatus(&phyHandle, &link))
+	{
+		if (link)
+		{
+			testTxNum++;
+			if (kStatus_Success == ENET_SendFrame(EXAMPLE_ENET, &g_handle, &g_frame[0],
+													frame_len, 0, false, NULL))
+			{
+				PRINTF("The %d frame transmitted success!\r\n", testTxNum);
+			}
+			else
+			{
+				PRINTF(" \r\nTransmit frame failed!\r\n");
+				return kStatus_Fail;
+			}
+		}
+	}
+	return kStatus_Fail;
+}
+
+/*! @brief Testing EnIx layer to send */
+void ENIX_send(const uint8_t *message, uint32_t len)
+{
+	// build and send Ethernet frame with header
+    ENET_BuildFrame(message, len);
+    ENET_Send(len + 14);
+}
+
+/*! @brief Testing EnIx layer to receive */
+uint8_t *ENIX_receive(uint32_t *payload_len)
+{
+    uint32_t frame_len = 0;
+    uint8_t *frame = ENET_Receive(&frame_len);
+
+    if (frame == NULL || frame_len < 14) {
+        *payload_len = 0;
+        return NULL;
     }
+
+    // strip Ethernet header
+    uint32_t data_len = frame_len - 14;
+    uint8_t *payload = (uint8_t *)malloc(data_len);
+    if (!payload) {
+        free(frame);
+        *payload_len = 0;
+        return NULL;
+    }
+
+    memcpy(payload, frame + 14, data_len);
+    free(frame);
+    *payload_len = data_len;
+
+    return payload;
 }
 
 /*! @brief Testing main to send and receive */
 int main(void)
 {
-	ENET_ProtocolInit();
+    status_t st = ENET_ProtocolInit();
+    if (st != kStatus_Success) {
+        PRINTF("Init failed!\r\n");
+        return -1;
+    }
+
+    PRINTF("FRDM ready.\r\n");
 
     while (1)
     {
-        ENET_Receive();
-        ENET_Send();
+        uint32_t rxLen;
+        uint8_t *rxPayload = ENIX_receive(&rxLen);
+
+        if (rxPayload != NULL)
+        {
+            PRINTF("Got payload (%d bytes): ", rxLen);
+            free(rxPayload);
+        }
     }
 }
