@@ -76,7 +76,7 @@ status_t ENET_Send(uint32_t frame_len);
 /*! @brief Send an EnIx message */
 void ENIX_send(const uint8_t *message, uint32_t len, const uint8_t *key, const uint8_t *iv);
 /*! @brief Receive an EnIx message */
-uint8_t *ENIX_receive(uint32_t *payload_len);
+uint8_t *ENIX_receive(uint32_t *out_len, const uint8_t *key, const uint8_t *iv);
 
 /*******************************************************************************
  * Variables
@@ -305,31 +305,40 @@ void ENIX_send(const uint8_t *message, uint32_t len,
     free(encrypted_msg);
 }
 
-/*! @brief Testing EnIx layer to receive */
-uint8_t *ENIX_receive(uint32_t *payload_len)
+/*! @brief Testing EnIx layer to receive encrypted messages*/
+uint8_t *ENIX_receive(uint32_t *out_len, const uint8_t *key, const uint8_t *iv)
 {
     uint32_t frame_len = 0;
     uint8_t *frame = ENET_Receive(&frame_len);
-
-    if (frame == NULL || frame_len < 14) {
-        *payload_len = 0;
+    if (!frame || frame_len <= 14) {
+        *out_len = 0;
         return NULL;
     }
 
     // strip Ethernet header
-    uint32_t data_len = frame_len - 14;
-    uint8_t *payload = (uint8_t *)malloc(data_len);
-    if (!payload) {
+    uint32_t payload_len = frame_len - 14;
+    uint8_t *payload_enc = (uint8_t *)malloc(payload_len);
+    if (!payload_enc) {
         free(frame);
-        *payload_len = 0;
+        *out_len = 0;
         return NULL;
     }
-
-    memcpy(payload, frame + 14, data_len);
+    memcpy(payload_enc, frame + 14, payload_len);
     free(frame);
-    *payload_len = data_len;
 
-    return payload;
+    // decrypt
+    struct AES_ctx ctx;
+    AES_init_ctx_iv(&ctx, key, iv);
+    AES_CBC_decrypt_buffer(&ctx, payload_enc, payload_len);
+
+    // remove padding
+    uint32_t orig_len = payload_len;
+    while (orig_len > 0 && payload_enc[orig_len - 1] == 0) {
+        orig_len--;
+    }
+
+    *out_len = orig_len;
+    return payload_enc;
 }
 
 /*! @brief Testing main to send encrypted messages */
@@ -337,27 +346,34 @@ int main(void)
 {
     status_t st = ENET_ProtocolInit();
     if (st != kStatus_Success) {
-        PRINTF("Init failed!\r\n");
+        PRINTF("ENET initialization failed!\r\n");
         return -1;
     }
 
-    PRINTF("FRDM ready. Sending AES-encrypted messages...\r\n");
+    PRINTF("FRDM ready.\r\n");
 
-    // AES key and IV
+    // 2AES key and IV
     const uint8_t key[16] = "My16byteKey00000";
     const uint8_t iv[16]  = "My16byteIV000000";
 
-    const char testMessage[] = "Hello AES world from FRDM K64!";
-
     while (1)
     {
-        // send AES-encrypted payload
-        ENIX_send((const uint8_t *)testMessage, sizeof(testMessage) - 1, key, iv);
-        PRINTF("Sent encrypted payload: %s\r\n", testMessage);
+        uint32_t rxLen = 0;
+        uint8_t *rxPayload = ENIX_receive(&rxLen, key, iv);
 
-        // delay between messages
+        if (rxPayload != NULL)
+        {
+            PRINTF("Received decrypted payload (%d bytes): ", rxLen);
+            for (uint32_t i = 0; i < rxLen; i++)
+                PRINTF("%c", rxPayload[i]);
+            PRINTF("\r\n");
+            free(rxPayload);
+        }
+
+        // delay
         SDK_DelayAtLeastUs(1000000U, SDK_DEVICE_MAXIMUM_CPU_CLOCK_FREQUENCY);
     }
 }
+
 
 
