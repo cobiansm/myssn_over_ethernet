@@ -28,18 +28,16 @@ status_t ENIX_init(void)
 void ENIX_send(const uint8_t *message, uint32_t len,
                     const uint8_t *key, const uint8_t *iv)
 {
-	uint32_t padding_len = ((len + AES_BLOCK_SIZE - 1) / AES_BLOCK_SIZE) * AES_BLOCK_SIZE;
-	uint32_t payload_len = padding_len;
-	if (payload_len < 46U) {
-		payload_len = 46U;
-	}
-	if (payload_len % AES_BLOCK_SIZE) {
-		payload_len = ((payload_len / AES_BLOCK_SIZE) + 1U) * AES_BLOCK_SIZE;
-	}
+	uint8_t pad_value = AES_BLOCK_SIZE - (len % AES_BLOCK_SIZE);
+	uint32_t payload_len = len + pad_value;
 
 	uint8_t *encrypted_msg = (uint8_t *)malloc(payload_len);
+	memcpy(encrypted_msg, message, len);
 
-	memset(encrypted_msg, 0, payload_len);
+	// PKCS#7 padding
+	for (uint8_t i = 0; i < pad_value; i++) {
+		encrypted_msg[len + i] = pad_value;
+	}
 	memcpy(encrypted_msg, message, len);
 
     // encrypt
@@ -79,11 +77,16 @@ uint8_t *ENIX_receive(uint32_t *out_len, const uint8_t *key, const uint8_t *iv)
     AES_CBC_decrypt_buffer(&ctx, payload_enc, payload_len);
 
     // remove padding
-    uint32_t orig_len = payload_len;
-    while (orig_len > 0 && payload_enc[orig_len - 1] == 0) {
-        orig_len--;
-    }
+    uint8_t pad_value = payload_enc[payload_len - 1];
+	if (pad_value == 0 || pad_value > AES_BLOCK_SIZE) {
+		// invalid padding
+		*out_len = 0;
+		free(payload_enc);
+		return NULL;
+	}
 
-    *out_len = orig_len;
+	uint32_t og_len = payload_len - pad_value;
+
+    *out_len = og_len;
     return payload_enc;
 }

@@ -39,8 +39,8 @@ void ENET_BuildFrame(const uint8_t *payload, uint32_t payload_len)
 
     memcpy(&g_frame[6], g_macFrdm, 6U);
 
-    g_frame[12] = 0x88;
-	g_frame[13] = 0xB5;
+	g_frame[12] = (payload_len >> 8) & 0xFFU;
+    g_frame[13] = payload_len & 0xFFU;
 
     memcpy(&g_frame[14], payload, payload_len);
 }
@@ -56,8 +56,6 @@ status_t ENET_ProtocolInit(void)
     BOARD_InitBootClocks();
     BOARD_InitDebugConsole();
     SYSMPU_Enable(SYSMPU, false);
-
-    PRINTF("\r\nENET example start.\r\n");
 
     enet_buffer_config_t buffConfig[] = { {
         ENET_RXBD_NUM,
@@ -147,9 +145,6 @@ uint8_t *ENET_Receive(uint32_t *frame_len)
 			}
 			if (approvedMac)
 			{
-				PRINTF(" A frame received. the length %d ", length);
-				PRINTF(" Dest Address %02x:%02x:%02x:%02x:%02x:%02x Src Address %02x:%02x:%02x:%02x:%02x:%02x \r\n",
-						data[0], data[1], data[2], data[3], data[4], data[5], data[6], data[7], data[8], data[9], data[10], data[11]);
 				*frame_len = length;
 				return data;
 			}

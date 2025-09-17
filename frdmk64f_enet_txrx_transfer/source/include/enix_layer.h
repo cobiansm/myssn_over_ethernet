@@ -10,6 +10,7 @@
 
 #include <stdint.h>
 #include "include/enet_layer.h"
+#include "fsl_crc.h"
 #include "aes.h"     // tiny-AES-c
 
 /*******************************************************************************
