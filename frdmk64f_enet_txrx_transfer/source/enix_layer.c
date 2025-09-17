@@ -38,7 +38,6 @@ void ENIX_send(const uint8_t *message, uint32_t len,
 	for (uint8_t i = 0; i < pad_value; i++) {
 		encrypted_msg[len + i] = pad_value;
 	}
-	memcpy(encrypted_msg, message, len);
 
     // encrypt
     struct AES_ctx ctx;
@@ -78,15 +77,11 @@ uint8_t *ENIX_receive(uint32_t *out_len, const uint8_t *key, const uint8_t *iv)
 
     // remove padding
     uint8_t pad_value = payload_enc[payload_len - 1];
-	if (pad_value == 0 || pad_value > AES_BLOCK_SIZE) {
-		// invalid padding
-		*out_len = 0;
-		free(payload_enc);
-		return NULL;
+	if (pad_value > 0 && pad_value <= AES_BLOCK_SIZE) {
+		*out_len = payload_len - pad_value;
+	} else {
+		*out_len = payload_len;
 	}
 
-	uint32_t og_len = payload_len - pad_value;
-
-    *out_len = og_len;
-    return payload_enc;
+	return payload_enc;
 }
